@@ -1,0 +1,31 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # 版本檢查要比對 tag
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: commit 訊息格式
+        if: github.event_name == 'push'
+        run: node tools/check-commit-msg.js --range "${{ github.event.before }}..${{ github.sha }}"
+
+      - name: repo 自我檢查（區塊／版本／零依賴／PII）
+        run: node tools/check-repo.js
+
+      - name: 純函式測試
+        run: node tools/test-catsplit.js
+
+      - name: 口徑回歸（計算結果）
+        run: node tools/verify-fixture.js
