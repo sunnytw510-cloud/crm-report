@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> 最後核對：2026-12-02｜對應 `report.html` **v1.50.0**、commit `4a87b4c`
+> 最後核對：2026-12-12｜對應 `report.html` **v1.50.0**（check-repo／verify-fixture／test-catsplit 全綠）
 >
 > 這是進入本 repo 的**第一份文件**，只放「不讀會做錯」的事。
 > 逐版設計理由與歷史踩坑在 `docs/legacy/AGENTS-NOTES-to-v1.50.md`（需要時再查）。
@@ -26,7 +26,10 @@ docs/DATA-CONTRACT.md  Excel 欄位契約、類別編碼、母體定義
 docs/VERIFICATION.md   三層驗證、指令、環境陷阱
 docs/legacy/…          逐版設計筆記（2,579 行，查歷史用）
 intro.html + media/    介紹影片播放頁與素材，與報表無關
-tools/test-catsplit.js repo 內唯一的測試（27 項）
+tools/check-repo.js     自我檢查（區塊／版本／零依賴／PII 棘輪）
+tools/verify-fixture.js 口徑回歸（合成資料 fixtures/cases.json，19 項）
+tools/test-catsplit.js  純函式測試（27 項）
+tools/check-commit-msg.js commit 訊息格式（CI 檢查）
 ```
 
 ## 先讀什麼
@@ -48,7 +51,7 @@ tools/test-catsplit.js repo 內唯一的測試（27 項）
 5. **空值標籤必須寫出維度**：`(課別未填)`、`(類別未填)`。產生走 `blankLabel(dim)`、比對走 `isBlankLabel(v)`，不可硬比字串。
 6. **改動前先讀程式，不要從區塊名稱推論語意。** 名稱與實作不符的情況本檔很常見（例：漏斗百分比的分母是全部案件，不是上一階）。
 7. **可測試邏輯抽成純函式**並加入檔尾 `module.exports`（現 450 個鍵，含函式與常數）；DOM 邏輯留在 render 函式。
-8. **不得把真實客戶資料寫進 repo**：commit、程式註解、測試輸出、log 都不行。檔案含公司名、統編、聯絡人。
+8. **不得把真實客戶資料寫進 repo**：commit、程式註解、文件範例、測試輸出、log 都不行。檔案含公司名、統編、聯絡人。舉例一律用代號（如 `〈客戶A〉`）。`tools/check-repo.js` 的 PII 棘輪目前只掃 `report.html`，其他檔案要自己守（2026-12-12 實測：README 與 docs/ 也曾含客戶名）。基線 `tools/pii-baseline.json` 只能往下調，目前 `companyNames=0`、`taxIds=0`。
 9. **升版**改 `APP_VERSION` 與 `APP_VERSION_DATE`，並打 `vX.Y.Z` tag；頁腳與講者版版本戳記由這組常數產生。
 
 ## 執行與驗證
@@ -56,8 +59,10 @@ tools/test-catsplit.js repo 內唯一的測試（27 項）
 無建置、無 `npm install`、無測試框架。
 
 ```bash
-# 純函式測試（repo 內唯一可直接跑的）
-node tools/test-catsplit.js          # 期望：通過 27 / 失敗 0
+node tools/check-repo.js             # 區塊／版本／零依賴／PII 棘輪（CI 會跑）
+node tools/test-catsplit.js          # 純函式：期望 通過 27 / 失敗 0
+node tools/verify-fixture.js         # 口徑回歸：期望 通過 19 項
+echo "feat(v1.51.0): 說明" | node tools/check-commit-msg.js -   # commit 格式
 
 # 本機開啟（file:// 下 localStorage 停用，資料不會還原）
 python3 -m http.server 8000          # → http://localhost:8000/report.html
@@ -88,8 +93,12 @@ chromium --headless=new --print-to-pdf=/tmp/out.pdf http://localhost:8000/report
 
 ```bash
 git status --porcelain       # 應該只有你要改的檔案
+node tools/check-repo.js     # 不得有 ERROR；PII 警告要看懂
 node tools/test-catsplit.js  # 必須 27 / 0
+node tools/verify-fixture.js # 必須 19 項全過
 ```
+
+`.github/workflows/check.yml` 在 push main／PR 時跑：commit 格式（僅 push）、check-repo、test-catsplit、verify-fixture；任一失敗即紅燈。
 
 改動涉及計算或版面時，另做**回歸比對**：同資料載入改動前後兩版，逐區塊比對 `textContent` 雜湊，未動到的區塊必須 0 差異。
 

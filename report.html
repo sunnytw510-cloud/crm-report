@@ -2982,7 +2982,7 @@ var state = {
     var dateOrder=weeklyDateOrderIssues(progressed);
     // 2026-10-20 使用者指示：把「導入與結案矛盾」列入輔導清單。
     // 必須掃全部 list（不是只掃進行中）——這類矛盾多半發生在已結案的案件上
-    //（例：尼歐計畫企業社 導入 2026-09-30／結案「需求無法滿足故暫緩開發」）。
+    //（例：〈客戶A〉 導入 2026-09-30／結案「需求無法滿足故暫緩開發」）。
     var contradictRows=[];
     for(var cq=0;cq<list.length;cq++){
       var rq=list[cq];
@@ -6414,7 +6414,7 @@ var state = {
     //   A 導入有日期、但結案不是「導入完成」
     //   B 結案寫「導入完成」、但導入欄空白
     // 兩種都代表同一個事實被填了兩個衝突的值，會讓「導入 N 筆」與「合作結案 N 筆」對不上
-    // （實測新檔差的那 1 筆就是 A：尼歐計畫企業社）。
+    // （實測新檔差的那 1 筆就是 A：〈客戶A〉）。
     var cA = [], cB = [];
     for(var ci = 0; ci < rows.length; ci++){
       var rc = rows[ci];
