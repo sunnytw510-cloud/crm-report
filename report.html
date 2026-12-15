@@ -1839,7 +1839,7 @@ var state = {
   // 跳到案件清單的來源（'← 回到 ○○○' 用；只在本次瀏覽有效，不隨存檔保存）
   state.jumpFrom = null;   // { id, title } | null
   // ── 版本與版權：改版只要改這一行（頁腳、產生檔、測試都讀這裡）──
-  var APP_VERSION = '1.52.0';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
+  var APP_VERSION = '1.53.0';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
   var APP_VERSION_DATE = '2026-12-15';
   var APP_COPYRIGHT = '© 2026 Arthur Hu（富昇物流）';
   // 授權：使用者於 2026-10-08 指定採用 MIT（可自由使用、修改、再散布）。
@@ -10312,14 +10312,20 @@ var state = {
     ['初步接觸・待培養', /初步了解|已送[^。；，\n]{0,8}簡介|已留下服務簡介/]
   ];
   function drTrueCause(row){
+    // 主因排序：越新的句子權重越高，同新舊再比真因優先序（價格＞作業＞量少＞固定廠商）
     var clauses = demandClauses(row);
+    var best = null;
     for(var i = 0; i < DR_TRUE_CAUSE.length; i++){
       for(var j = 0; j < clauses.length; j++){
-        if(DR_TRUE_CAUSE[i][1].test(clauses[j]))
-          return { label: DR_TRUE_CAUSE[i][0], via: '洽談真因', excerpt: clauses[j] };
+        if(DR_TRUE_CAUSE[i][1].test(clauses[j])){
+          var score = j * 10 + (DR_TRUE_CAUSE.length - i);
+          if(!best || score > best.score)
+            best = { label: DR_TRUE_CAUSE[i][0], via: '洽談真因', excerpt: clauses[j], score: score,
+                     confidence: DEMAND_STRONG.test(clauses[j]) ? '高' : '中' };
+        }
       }
     }
-    return null;
+    return best;
   }
 
   function drMicroCause(sub, row){
@@ -10452,7 +10458,7 @@ var state = {
         var dcard = buildDropReasonCase(bucket.rows[ci2]);
         var dmc = drMicroCause(sub, bucket.rows[ci2]);
         if(dmc.excerpt){
-          var dex = drNote('原因摘錄', dmc.excerpt.length > 90 ? dmc.excerpt.slice(0, 90) + '…' : dmc.excerpt, '');
+          var dex = drNote('原因摘錄（信心' + (dmc.confidence || '中') + '）', dmc.excerpt.length > 90 ? dmc.excerpt.slice(0, 90) + '…' : dmc.excerpt, '');
           dcard.insertBefore(dex, dcard.children[1] || null);
         }
         list.appendChild(dcard);
@@ -12247,6 +12253,35 @@ var state = {
       .filter(function(t){ return t !== ''; });
   }
 
+  // 時間加權＋信心分數（v1.53.0）：洽談是流水帳，最新狀態覆蓋舊狀態。
+  // 每句依出現順序給序位（越後面越新）；需求句之後若出現整體否定
+  // （無意願／不考慮／不需要）且沒有更新的需求句，該需求視為已取消。
+  // 信心：明說需求語意（需求／希望／要求／詢問／能否／意願）＝高；
+  //       屬性型（材積、低溫為主）＝中；勉強沾邊＝低，低信心進待確認清單。
+  var DEMAND_STRONG = /需求|希望|要求|想要|詢問|能否|意願|期望|想了解|欲了解/;
+  var DEMAND_CANCEL = /無意願|不考慮|不需要|無需求|暫不考慮|拒絕合作/;
+  function demandScore(row, cat){
+    var clauses = demandClauses(row);
+    var best = null, lastHit = -1, hits = 0;
+    for(var i = 0; i < clauses.length; i++){
+      if(demandClauseHit(clauses[i], cat)){
+        hits++; lastHit = i;
+        var conf = DEMAND_STRONG.test(clauses[i]) ? '高' : '中';
+        if(!best || i >= best.at) best = { at: i, excerpt: clauses[i], confidence: conf };
+      }
+    }
+    if(!best) return null;
+    // 需求句之後被整體否定、且之後沒有新需求句 → 已取消
+    for(var j = lastHit + 1; j < clauses.length; j++){
+      if(DEMAND_CANCEL.test(clauses[j]) && !demandClauseHit(clauses[j], cat)){
+        return { cancelled: true, excerpt: best.excerpt, confidence: best.confidence, hits: hits };
+      }
+    }
+    best.hits = hits;
+    best.score = lastHit + hits * 2 + (best.confidence === '高' ? 5 : 0);
+    return best;
+  }
+
   // 單句是否為該分類的真需求（先過否定守門）
   function demandClauseHit(clause, cat){
     // 「主要需求為回頭車，無宅配需求」：否定的是別的服務，不是這句的需求本身
@@ -12278,10 +12313,8 @@ var state = {
       var matched = [];
       for(var i = 0; i < list.length; i++){
         var r = list[i];
-        var clauses = demandClauses(r);
-        var hit = false;
-        for(var dc = 0; dc < clauses.length; dc++) if(demandClauseHit(clauses[dc], cat)){ hit = true; break; }
-        if(hit){
+        var ds = demandScore(r, cat);
+        if(ds && !ds.cancelled){
           matched.push(r);
           var id = fieldStr(r, '序號') || ('row' + i);
           if(!seen[id]){ seen[id] = 1; uniqueCases++; }
@@ -12301,9 +12334,14 @@ var state = {
         if(b.count !== a.count) return b.count - a.count;
         return oa - ob;
       });
-      var excerpts = {};
-      for(var e = 0; e < matched.length; e++) excerpts[fieldStr(matched[e], '序號') || ('row' + e)] = demandExcerpt(matched[e], cat);
-      items.push({ key: cat.key, name: cat.name, desc: cat.desc, excerpts: excerpts,
+      var excerpts = {}, confidences = {};
+      for(var e = 0; e < matched.length; e++){
+        var eid = fieldStr(matched[e], '序號') || ('row' + e);
+        var esc = demandScore(matched[e], cat);
+        excerpts[eid] = esc ? esc.excerpt : demandExcerpt(matched[e], cat);
+        confidences[eid] = esc ? esc.confidence : '中';
+      }
+      items.push({ key: cat.key, name: cat.name, desc: cat.desc, excerpts: excerpts, confidences: confidences,
                    count: matched.length, rows: matched,
                    cats: groupByCategory(matched), kes: kes });
     }
@@ -12373,7 +12411,8 @@ var state = {
         var card = buildDropReasonCase(grp.rows[n]);
         var ex = item.excerpts[fieldStr(grp.rows[n], '序號')] || '';
         if(ex){
-          var exEl = drNote('需求摘錄', ex, '');
+          var conf = item.confidences[fieldStr(grp.rows[n], '序號')] || '中';
+          var exEl = drNote('需求摘錄（信心' + conf + '）', ex, '');
           card.insertBefore(exEl, card.children[1] || null);
         }
         cases.appendChild(card);
@@ -18138,6 +18177,7 @@ var state = {
       computeDropReasonAnalysis: computeDropReasonAnalysis,
       computeDemandReview: computeDemandReview,
       demandExcerpt: demandExcerpt,
+      demandScore: demandScore,
       DEMAND_CATEGORIES: DEMAND_CATEGORIES,
       computeDropReasonByKe: computeDropReasonByKe,
       groupDropReasonRows: groupDropReasonRows,
