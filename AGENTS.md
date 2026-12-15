@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> 最後核對：2026-12-15｜對應 `report.html` **v1.53.0**（check-repo／verify-fixture／test-catsplit 全綠）
+> 最後核對：2026-12-15｜對應 `report.html` **v1.53.1**（check-repo／verify-fixture／test-catsplit 全綠）
 >
 > 這是進入本 repo 的**第一份文件**，只放「不讀會做錯」的事。
 > 逐版設計理由與歷史踩坑在 `docs/legacy/AGENTS-NOTES-to-v1.50.md`（需要時再查）。
@@ -12,7 +12,7 @@
 | 項目 | 內容 |
 |---|---|
 | 核心程式 | `report.html`（**17,912 行 / 900 KB**，HTML+CSS+JS 全內嵌，無建置步驟） |
-| 版本 | `APP_VERSION` 常數（現 `1.53.0`），與 git tag 同步 |
+| 版本 | `APP_VERSION` 常數（現 `1.53.1`），與 git tag 同步 |
 | 線上 | <https://share543.github.io/crm-report/report.html>（GitHub Pages，來源 `main` 根目錄） |
 | repo 可見性 | **公開**。真實客戶資料絕不可進 repo |
 | 授權 | MIT，單分支 `main`，無 PR 流程 |
