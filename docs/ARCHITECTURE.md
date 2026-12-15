@@ -56,8 +56,8 @@ report.html
 
 | 常數 | 現值 | 用途 |
 |---|---|---|
-| `PRESENT_SLIDES` | **15 項**（不含 `rawSection`） | 投影模式頁序 |
-| `PRINT_SECTIONS` | **16 項**（含 `rawSection`） | 列印勾選清單 |
+| `PRESENT_SLIDES` | **16 項**（不含 `rawSection`） | 投影模式頁序 |
+| `PRINT_SECTIONS` | **17 項**（含 `rawSection`） | 列印勾選清單 |
 | `BLOCK_RULES` | 13 個區塊 | 各區塊底部「規則說明」文字，單一來源 |
 
 ## 資料管線

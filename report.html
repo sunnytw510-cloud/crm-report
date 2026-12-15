@@ -1732,6 +1732,10 @@
     <h2>未合作結案原因分析</h2>
     <div id="dropReason" class="pending">待產生</div>
   </section>
+  <section class="card" id="demandReviewSection" hidden>
+    <h2>客戶需求回顧 <span class="muted">需求分類・來源課別・點開看客戶</span></h2>
+    <div id="demandReview" class="pending">待產生</div>
+  </section>
   <section class="card" id="listSection" hidden>
     <div class="list-head">
       <button type="button" class="back-btn" id="listBackBtn" hidden>← 回到</button>
@@ -1835,8 +1839,8 @@ var state = {
   // 跳到案件清單的來源（'← 回到 ○○○' 用；只在本次瀏覽有效，不隨存檔保存）
   state.jumpFrom = null;   // { id, title } | null
   // ── 版本與版權：改版只要改這一行（頁腳、產生檔、測試都讀這裡）──
-  var APP_VERSION = '1.50.0';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
-  var APP_VERSION_DATE = '2026-11-03';
+  var APP_VERSION = '1.51.0';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
+  var APP_VERSION_DATE = '2026-12-15';
   var APP_COPYRIGHT = '© 2026 Arthur Hu（富昇物流）';
   // 授權：使用者於 2026-10-08 指定採用 MIT（可自由使用、修改、再散布）。
   //    repo 內另附 LICENSE 全文；這裡只放頁腳要顯示的短標示。
@@ -12171,6 +12175,174 @@ var state = {
     sec.hidden = false;
   }
 
+
+  // ---------------------------------------------------------------------------
+  // 客戶需求回顧（v1.51.0）
+  // 母體：全部案件（跟著分析期間與篩選）。依「說明＋洽談內容」關鍵字歸入需求分類，
+  // 一筆可同時屬多類（需求本來就常複合），各類件數相加會大於有需求的案件數；
+  // 標題列的「有需求案件」以去重後筆數為準。呈現比照未合作結案原因分析：
+  // 分類列（類別組成橫條＋件數）點開 → 來源課別分布 → 案件卡
+  // （客戶類別、客戶名稱、課別、開發者、填單日期、說明、洽談內容）。
+  // ---------------------------------------------------------------------------
+  var DEMAND_CATEGORIES = [
+    { key: 'price',    name: '價格優惠／降價',       desc: '要求牌價、比現有廠商便宜才移轉', pattern: /降價|優惠|便宜|價格.*低|低於|折扣|牌價/ },
+    { key: 'jiapai',   name: '甲配／甲指同價或轉換', desc: '甲指轉甲配、甲配與甲指同價、官網宅配', pattern: /甲配|甲指.*轉|轉.*甲/ },
+    { key: 'big',      name: '大材／超重超長配送',   desc: '大材積、超重超長、家具類配送', pattern: /大材|超重|超長|超材|大型|家具|沙發|床墊/ },
+    { key: 'platform', name: '多平台出貨',           desc: '蝦皮、官網等其他通路出貨（轉甲配入口）', pattern: /蝦皮|其他平台|官網|通路|平台出貨/ },
+    { key: 'warehouse',name: '入倉／倉儲',           desc: '入倉、入庫、倉儲與庫存配合', pattern: /入倉|倉儲|入庫|庫存|寄倉/ },
+    { key: 'system',   name: '系統串接／API／上傳',  desc: '平台串接、系統報價、出貨上傳方式', pattern: /系統|串接|API|上傳|串連|介接/ },
+    { key: 'region',   name: '區域配送／偏遠離島',   desc: '偏遠、離島、委外區與配送範圍', pattern: /偏遠|離島|外島|委外|非服務|配送區域|全台/ },
+    { key: 'cold',     name: '低溫冷藏冷凍',         desc: '低溫、冷藏、冷凍配送', pattern: /低溫|冷藏|冷凍|冷鏈/ },
+    { key: 'cod',      name: '代收貨款／金流',       desc: '代收貨款、保值與收款配合', pattern: /代收|貨款|COD|收款/ },
+    { key: 'returns',  name: '退換貨／逆物流',       desc: '退貨、換貨與逆物流時效', pattern: /退貨|換貨|逆物流|退件/ },
+    { key: 'timeslot', name: '指定時段／假日配送',   desc: '指定收貨時段、假日與週六出貨', pattern: /時段|假日|週六|周六|指定時間|到貨時間/ },
+    { key: 'process',  name: '加工服務',             desc: '分裝、貼標、包膜等加工配合', pattern: /分裝|貼標|包膜|加工|貼紙|嘜頭/ }
+  ];
+
+  // 純函式：案件列 → 需求分類彙總（分類可重疊；uniqueCases 為去重後有需求案件數）
+  function computeDemandReview(rows){
+    var list = rows || [];
+    var items = [];
+    var seen = {};
+    var uniqueCases = 0;
+    for(var c = 0; c < DEMAND_CATEGORIES.length; c++){
+      var cat = DEMAND_CATEGORIES[c];
+      var matched = [];
+      for(var i = 0; i < list.length; i++){
+        var r = list[i];
+        var text = fieldStr(r, '說明') + ' ' + fieldStr(r, '洽談內容');
+        if(cat.pattern.test(text)){
+          matched.push(r);
+          var id = fieldStr(r, '序號') || ('row' + i);
+          if(!seen[id]){ seen[id] = 1; uniqueCases++; }
+        }
+      }
+      if(!matched.length) continue;
+      var keMap = {}, kes = [];
+      for(var j = 0; j < matched.length; j++){
+        var ke = fieldStr(matched[j], '課別') || blankLabel('課別');
+        if(!keMap[ke]){ keMap[ke] = { ke: ke, count: 0, rows: [] }; kes.push(keMap[ke]); }
+        keMap[ke].count++;
+        keMap[ke].rows.push(matched[j]);
+      }
+      kes.sort(function(a, b){
+        var oa = KE_BASE_ORDER.indexOf(a.ke); if(oa === -1) oa = KE_BASE_ORDER.length;
+        var ob = KE_BASE_ORDER.indexOf(b.ke); if(ob === -1) ob = KE_BASE_ORDER.length;
+        if(b.count !== a.count) return b.count - a.count;
+        return oa - ob;
+      });
+      items.push({ key: cat.key, name: cat.name, desc: cat.desc,
+                   count: matched.length, rows: matched,
+                   cats: groupByCategory(matched), kes: kes });
+    }
+    items.sort(function(a, b){ return b.count - a.count; });
+    return { total: list.length, uniqueCases: uniqueCases, items: items,
+             max: items.length ? items[0].count : 0 };
+  }
+
+  function buildDemandReviewRow(item, max){
+    var wrap = document.createElement('div');
+    wrap.className = 'ns-grp';
+    var row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'ns-trow ns-grow';
+    row.setAttribute('aria-expanded', 'false');
+    var caretCell = nsCell('ns-c-caret');
+    var caret = document.createElement('span');
+    caret.className = 'ns-caret';
+    caret.textContent = '▸';
+    caretCell.appendChild(caret);
+    row.appendChild(caretCell);
+    var nameCell = nsCell('dr-c-reason');
+    var nameSpan = document.createElement('span');
+    nameSpan.className = 'dr-c-name';
+    nameSpan.textContent = item.name;
+    nameCell.appendChild(nameSpan);
+    var descSpan = document.createElement('span');
+    descSpan.className = 'dr-c-desc';
+    descSpan.textContent = item.desc;
+    nameCell.appendChild(descSpan);
+    nameCell.title = item.name + '：' + item.desc;
+    row.appendChild(nameCell);
+    var barCell = nsCell('ns-c-bar');
+    var bar = document.createElement('span');
+    bar.className = 'ns-bar';
+    for(var ci = 0; ci < item.cats.length; ci++){
+      var cg = item.cats[ci];
+      var seg = document.createElement('span');
+      seg.className = 'ns-seg c' + catColorIndex(cg.cat);
+      seg.style.width = (max > 0 ? (cg.count / max * 100) : 0) + '%';
+      seg.title = cg.cat + ' ' + cg.count + ' 筆';
+      if(cg.count >= 2) seg.textContent = String(cg.count);
+      bar.appendChild(seg);
+    }
+    barCell.appendChild(bar);
+    row.appendChild(barCell);
+    row.appendChild(nsCell('dr-c-num', item.count + ' 件'));
+    wrap.appendChild(row);
+
+    var cases = document.createElement('div');
+    cases.className = 'ns-cases';
+    cases.hidden = true;
+    // 來源課別分布（先看需求從哪一課來，再往下看客戶）
+    var keLine = document.createElement('p');
+    keLine.className = 'pg-note';
+    var keParts = [];
+    for(var k = 0; k < item.kes.length; k++) keParts.push(item.kes[k].ke + ' ' + item.kes[k].count + ' 件');
+    keLine.textContent = '來源課別：' + keParts.join('・');
+    cases.appendChild(keLine);
+    for(var g = 0; g < item.kes.length; g++){
+      var grp = item.kes[g];
+      var h = document.createElement('h4');
+      h.className = 'drk-title';
+      h.textContent = grp.ke + '（' + grp.count + ' 件）';
+      cases.appendChild(h);
+      for(var n = 0; n < grp.rows.length; n++) cases.appendChild(buildDropReasonCase(grp.rows[n]));
+    }
+    wrap.appendChild(cases);
+    row.addEventListener('click', function(){
+      var open = cases.hidden;
+      cases.hidden = !open;
+      row.setAttribute('aria-expanded', open ? 'true' : 'false');
+      caret.textContent = open ? '▾' : '▸';
+    });
+    return wrap;
+  }
+
+  function renderDemandReviewSection(model){
+    var sec = document.getElementById('demandReviewSection');
+    var box = document.getElementById('demandReview');
+    if(!sec || !box || !model || !model.rows) return;
+    box.textContent = '';
+    box.className = '';
+    var data = computeDemandReview(model.rows);
+    var note = document.createElement('p');
+    note.className = 'pg-note';
+    note.textContent = '全部 ' + data.total + ' 件中，有 ' + data.uniqueCases
+      + ' 件在說明／洽談內容提到具體需求；一筆可同時屬多個需求分類，各類相加會大於有需求件數。點分類展開，依來源課別看客戶明細。';
+    box.appendChild(note);
+    if(!data.items.length){
+      var e = document.createElement('p');
+      e.className = 'ns-empty';
+      e.textContent = '本期說明／洽談內容沒有掃到具體需求關鍵字。';
+      box.appendChild(e);
+      sec.hidden = false;
+      return;
+    }
+    var table = document.createElement('div');
+    table.className = 'ns-table';
+    var head = document.createElement('div');
+    head.className = 'ns-trow ns-thead';
+    head.appendChild(nsCell('ns-c-caret', ''));
+    head.appendChild(nsCell('dr-c-reason', '需求分類'));
+    head.appendChild(nsCell('ns-c-bar', '客戶類別組成'));
+    head.appendChild(nsCell('dr-c-num', '件數'));
+    table.appendChild(head);
+    for(var i = 0; i < data.items.length; i++) table.appendChild(buildDemandReviewRow(data.items[i], data.max));
+    box.appendChild(table);
+    sec.hidden = false;
+  }
+
   function renderDropoffSection(model){
     var sec = document.getElementById('dropoffSection');
     var box = document.getElementById('dropoff');
@@ -14340,6 +14512,13 @@ var state = {
       '該課未滿 10 件時標「樣本僅 N 件」，避免小樣本的百分比被當成結論；百分比取整數，與上面原因表的 1 位小數可能差 1%，基準列四格相加可能是 99%～101%。',
       '本期已結案 ＝ 已導入 ＋ 未合作 ＋ 異常；結案欄寫「導入完成」但導入欄空白者列為資料異常，不算未合作。本區塊隨「分析期間」與篩選縮放，點任一原因列可展開該類的完整名單。'
     ],
+    demandReviewSection: [
+      '母體是全部案件（跟著分析期間與篩選），依「說明＋洽談內容」關鍵字歸入 12 個需求分類：價格優惠／降價、甲配／甲指同價或轉換、大材／超重超長配送、多平台出貨、入倉／倉儲、系統串接／API／上傳、區域配送／偏遠離島、低溫冷藏冷凍、代收貨款／金流、退換貨／逆物流、指定時段／假日配送、加工服務。',
+      '一筆案件可同時屬多個需求分類（需求常複合），各類件數相加會大於有需求的案件數；標題列的「有需求案件」以去重後筆數為準。',
+      '關鍵字掃描是回顧工具、不是判定：沒掃到不代表客戶沒需求（可能沒寫進說明／洽談內容），掃到也要點開看原文確認。',
+      '點需求分類展開：先看來源課別分布，再依課別看案件卡（客戶類別、客戶名稱、課別、開發者、填單日期、說明、洽談內容），與未合作結案原因分析同一張卡。',
+      '橫條依客戶類別分段（零擔／1P／3P／甲配，互斥組合桶），長度以最多件的需求分類為滿格。'
+    ],
     listSection: [
       '每頁 50 筆；可用關鍵字、課別、類別、狀態、開發者篩選。',
       '類別是一個客戶可勾多個（1P／3P／甲配／零擔四個獨立勾選欄），所以類別可以多選；同時選兩項表示兩項都要有。',
@@ -14544,6 +14723,7 @@ var state = {
     renderRankSection(m);
     renderAlertsSection(m);
     renderDropReasonSection(m);
+    renderDemandReviewSection(m);
     renderListSection();
     renderRawTable(m);
     syncBlockRules();
@@ -16566,6 +16746,7 @@ var state = {
     { id: 'timingSection', title: '開發時間分析' },
     { id: 'dropoffSection', title: '轉換流失分析' },
     { id: 'dropReasonSection', title: '未合作結案原因分析' },
+    { id: 'demandReviewSection', title: '客戶需求回顧' },
     { id: 'listSection', title: '案件清單' }
   ];
 
@@ -16599,6 +16780,7 @@ var state = {
     { id: 'timingSection',    title: '開發時間分析' },
     { id: 'dropoffSection',   title: '轉換流失分析' },
     { id: 'dropReasonSection', title: '未合作結案原因分析' },
+    { id: 'demandReviewSection', title: '客戶需求回顧' },
     { id: 'listSection',      title: '案件清單' },
     { id: 'rawSection',       title: '原始資料預覽' }
   ];
@@ -17874,6 +18056,8 @@ var state = {
       dropReasonLabel: dropReasonLabel,
       isDropReasonCase: isDropReasonCase,
       computeDropReasonAnalysis: computeDropReasonAnalysis,
+      computeDemandReview: computeDemandReview,
+      DEMAND_CATEGORIES: DEMAND_CATEGORIES,
       computeDropReasonByKe: computeDropReasonByKe,
       groupDropReasonRows: groupDropReasonRows,
       drClassifyReason: drClassifyReason,
