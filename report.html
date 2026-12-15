@@ -1839,7 +1839,7 @@ var state = {
   // 跳到案件清單的來源（'← 回到 ○○○' 用；只在本次瀏覽有效，不隨存檔保存）
   state.jumpFrom = null;   // { id, title } | null
   // ── 版本與版權：改版只要改這一行（頁腳、產生檔、測試都讀這裡）──
-  var APP_VERSION = '1.51.0';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
+  var APP_VERSION = '1.51.1';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
   var APP_VERSION_DATE = '2026-12-15';
   var APP_COPYRIGHT = '© 2026 Arthur Hu（富昇物流）';
   // 授權：使用者於 2026-10-08 指定採用 MIT（可自由使用、修改、再散布）。
@@ -12184,20 +12184,39 @@ var state = {
   // 分類列（類別組成橫條＋件數）點開 → 來源課別分布 → 案件卡
   // （客戶類別、客戶名稱、課別、開發者、填單日期、說明、洽談內容）。
   // ---------------------------------------------------------------------------
+  // 智慧提取原則（v1.51.1）：只提取「客戶真的提出的需求」，不是關鍵字出現就算。
+  // 排除三類假需求：①我方動作（優惠方案、已提供甲配報價、已mail公司介紹）；
+  // ②狀態標籤（委外區、非服務區域、系統問題、退件處理）；③現況描述（蝦皮跟黑貓合作、
+  // 使用蝦皮系統較習慣、退貨太久的抱怨）。所以每個分類的 pattern 都要求
+  // 「需求語意」：希望／要求／想要／需要／需求／詢問／能否／期望／意願了解 等，
+  // 或該服務本身就是需求名詞（入倉需求、離島配送需求、低溫配送）。
   var DEMAND_CATEGORIES = [
-    { key: 'price',    name: '價格優惠／降價',       desc: '要求牌價、比現有廠商便宜才移轉', pattern: /降價|優惠|便宜|價格.*低|低於|折扣|牌價/ },
-    { key: 'jiapai',   name: '甲配／甲指同價或轉換', desc: '甲指轉甲配、甲配與甲指同價、官網宅配', pattern: /甲配|甲指.*轉|轉.*甲/ },
-    { key: 'big',      name: '大材／超重超長配送',   desc: '大材積、超重超長、家具類配送', pattern: /大材|超重|超長|超材|大型|家具|沙發|床墊/ },
-    { key: 'platform', name: '多平台出貨',           desc: '蝦皮、官網等其他通路出貨（轉甲配入口）', pattern: /蝦皮|其他平台|官網|通路|平台出貨/ },
-    { key: 'warehouse',name: '入倉／倉儲',           desc: '入倉、入庫、倉儲與庫存配合', pattern: /入倉|倉儲|入庫|庫存|寄倉/ },
-    { key: 'system',   name: '系統串接／API／上傳',  desc: '平台串接、系統報價、出貨上傳方式', pattern: /系統|串接|API|上傳|串連|介接/ },
-    { key: 'region',   name: '區域配送／偏遠離島',   desc: '偏遠、離島、委外區與配送範圍', pattern: /偏遠|離島|外島|委外|非服務|配送區域|全台/ },
-    { key: 'cold',     name: '低溫冷藏冷凍',         desc: '低溫、冷藏、冷凍配送', pattern: /低溫|冷藏|冷凍|冷鏈/ },
-    { key: 'cod',      name: '代收貨款／金流',       desc: '代收貨款、保值與收款配合', pattern: /代收|貨款|COD|收款/ },
-    { key: 'returns',  name: '退換貨／逆物流',       desc: '退貨、換貨與逆物流時效', pattern: /退貨|換貨|逆物流|退件/ },
-    { key: 'timeslot', name: '指定時段／假日配送',   desc: '指定收貨時段、假日與週六出貨', pattern: /時段|假日|週六|周六|指定時間|到貨時間/ },
-    { key: 'process',  name: '加工服務',             desc: '分裝、貼標、包膜等加工配合', pattern: /分裝|貼標|包膜|加工|貼紙|嘜頭/ }
+    { key: 'price',    name: '價格優惠／降價',       desc: '客戶要求牌價、比現有廠商便宜才移轉', pattern: /要求[^。；\n]{0,12}(便宜|牌價|降價|價格)|希望[^。；\n]{0,12}(便宜|降價|優惠)|想要?[^。；\n]{0,8}(便宜|降價)|比[^。；\n]{0,10}便宜|價格[^。；\n]{0,8}(優惠|便宜|低於)|低於[^。；\n]{0,10}(配送|匯給|配合)|降價|牌價|想了解費用|了解[^。；\n]{0,6}費用|運費[^。；\n]{0,6}(太高|較高|偏高)/ },
+    { key: 'jiapai',   name: '甲配／甲指同價或轉換', desc: '想了解／希望甲配、甲配與甲指同價、轉甲配意願', pattern: /(希望|期望|想要|想|意願|了解|評估|確認)[^。；\n]{0,14}甲配|甲配[^。；\n]{0,14}(同價|相同|優於|配合|出貨|價格)|轉甲配|甲指轉|同時設定兩個配送商|新增[^。；\n]{0,6}物流/ },
+    { key: 'big',      name: '大材／超重超長配送',   desc: '大材、超重超長商品需要配送配合', pattern: /大材[^。；\n]{0,16}(配送|入庫|需求|配達|報價|價格)|需求配送[^。；\n]{0,10}(公斤|kg|KG)|超重[^。；\n]{0,14}(貨件|商品|配送|公斤)|超長|大型家具|家具配送|大材積/ },
+    { key: 'platform', name: '多平台出貨',           desc: '蝦皮、官網等其他通路有出貨／串接需求', pattern: /(其他平台|官網|蝦皮|通路)[^。；\n]{0,14}(出貨|串接|宅配|配送需求)|串接需求|平台串接/ },
+    { key: 'warehouse',name: '入倉／倉儲',           desc: '入倉、入庫、送統倉等倉儲配合需求', pattern: /入倉需求|入庫需求|詢問[^。；\n]{0,10}入倉|送[^。；\n]{0,10}統倉|倉儲需求|寄倉需求|大材需入庫/ },
+    { key: 'system',   name: '系統串接／API／上傳',  desc: '要求系統串接、API、KEY單或上傳方式配合', pattern: /(要求|需要|需|需求|希望|想要)[^。；\n]{0,12}(串接|API|系統配合|上傳)|串接需求|官網串接|KEY單|QRCODE|QR Code/i },
+    { key: 'region',   name: '區域配送／偏遠離島',   desc: '偏遠、離島、外島地區有配送需求', pattern: /(離島|偏遠|外島)[^。；\n]{0,10}(配送需求|配送|出貨需求)|配送區域需求|全台配送需求/ },
+    { key: 'cold',     name: '低溫冷藏冷凍',         desc: '低溫、冷藏、冷凍商品需要配送配合', pattern: /低溫配送|冷凍冷藏為主|冷藏冷凍[^。；\n]{0,8}(配送|需求|為主)|有低溫/ },
+    { key: 'cod',      name: '代收貨款／金流',       desc: '代收貨款、保值等金流配合需求', pattern: /代收|\bCOD\b|貨款[^。；\n]{0,6}(代收|配合|需求)/ },
+    { key: 'returns',  name: '退換貨／逆物流',       desc: '退換貨、逆物流配合需求', pattern: /(退換貨|逆物流)[^。；\n]{0,10}(需求|配合|服務)|需要[^。；\n]{0,8}退貨/ },
+    { key: 'timeslot', name: '指定時段／假日配送',   desc: '指定收貨時段、假日與週六出貨配合', pattern: /收貨時段能否|時段[^。；\n]{0,10}(配合|需求|能否)|週六[^。；\n]{0,8}出貨|假日[^。；\n]{0,8}(配送|出貨|配合)/ },
+    { key: 'process',  name: '加工服務',             desc: '分裝、貼標、包膜等加工配合需求', pattern: /(分裝|貼標|包膜|加工)[^。；\n]{0,10}(需求|配合|服務)/ }
   ];
+
+  // 純函式：從說明／洽談內容提取「需求那一句」（智慧提取的證據，會議上不用整段找）
+  function demandExcerpt(row, cat){
+    var parts = [fieldStr(row, '說明'), fieldStr(row, '洽談內容')];
+    for(var pi = 0; pi < parts.length; pi++){
+      var clauses = parts[pi].split(/[。；;\n]+/);
+      for(var ci = 0; ci < clauses.length; ci++){
+        var t = clauses[ci].replace(/\s+/g, ' ').trim();
+        if(t && cat.pattern.test(t)) return t.length > 90 ? t.slice(0, 90) + '…' : t;
+      }
+    }
+    return '';
+  }
 
   // 純函式：案件列 → 需求分類彙總（分類可重疊；uniqueCases 為去重後有需求案件數）
   function computeDemandReview(rows){
@@ -12231,7 +12250,9 @@ var state = {
         if(b.count !== a.count) return b.count - a.count;
         return oa - ob;
       });
-      items.push({ key: cat.key, name: cat.name, desc: cat.desc,
+      var excerpts = {};
+      for(var e = 0; e < matched.length; e++) excerpts[fieldStr(matched[e], '序號') || ('row' + e)] = demandExcerpt(matched[e], cat);
+      items.push({ key: cat.key, name: cat.name, desc: cat.desc, excerpts: excerpts,
                    count: matched.length, rows: matched,
                    cats: groupByCategory(matched), kes: kes });
     }
@@ -12297,7 +12318,15 @@ var state = {
       h.className = 'drk-title';
       h.textContent = grp.ke + '（' + grp.count + ' 件）';
       cases.appendChild(h);
-      for(var n = 0; n < grp.rows.length; n++) cases.appendChild(buildDropReasonCase(grp.rows[n]));
+      for(var n = 0; n < grp.rows.length; n++){
+        var card = buildDropReasonCase(grp.rows[n]);
+        var ex = item.excerpts[fieldStr(grp.rows[n], '序號')] || '';
+        if(ex){
+          var exEl = drNote('需求摘錄', ex, '');
+          card.insertBefore(exEl, card.children[1] || null);
+        }
+        cases.appendChild(card);
+      }
     }
     wrap.appendChild(cases);
     row.addEventListener('click', function(){
@@ -14515,7 +14544,7 @@ var state = {
     demandReviewSection: [
       '母體是全部案件（跟著分析期間與篩選），依「說明＋洽談內容」關鍵字歸入 12 個需求分類：價格優惠／降價、甲配／甲指同價或轉換、大材／超重超長配送、多平台出貨、入倉／倉儲、系統串接／API／上傳、區域配送／偏遠離島、低溫冷藏冷凍、代收貨款／金流、退換貨／逆物流、指定時段／假日配送、加工服務。',
       '一筆案件可同時屬多個需求分類（需求常複合），各類件數相加會大於有需求的案件數；標題列的「有需求案件」以去重後筆數為準。',
-      '關鍵字掃描是回顧工具、不是判定：沒掃到不代表客戶沒需求（可能沒寫進說明／洽談內容），掃到也要點開看原文確認。',
+      '智慧提取只算客戶真的提出的需求：我方動作（優惠方案、已提供報價）、狀態標籤（委外區、系統問題）與現況描述（現有廠商配合中）不算需求。每張卡附「需求摘錄」那一句，沒摘錄到的需求不會被列入；沒寫進說明／洽談內容的需求也提取不到。',
       '點需求分類展開：先看來源課別分布，再依課別看案件卡（客戶類別、客戶名稱、課別、開發者、填單日期、說明、洽談內容），與未合作結案原因分析同一張卡。',
       '橫條依客戶類別分段（零擔／1P／3P／甲配，互斥組合桶），長度以最多件的需求分類為滿格。'
     ],
@@ -18057,6 +18086,7 @@ var state = {
       isDropReasonCase: isDropReasonCase,
       computeDropReasonAnalysis: computeDropReasonAnalysis,
       computeDemandReview: computeDemandReview,
+      demandExcerpt: demandExcerpt,
       DEMAND_CATEGORIES: DEMAND_CATEGORIES,
       computeDropReasonByKe: computeDropReasonByKe,
       groupDropReasonRows: groupDropReasonRows,
