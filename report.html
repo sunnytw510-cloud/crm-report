@@ -1839,7 +1839,7 @@ var state = {
   // 跳到案件清單的來源（'← 回到 ○○○' 用；只在本次瀏覽有效，不隨存檔保存）
   state.jumpFrom = null;   // { id, title } | null
   // ── 版本與版權：改版只要改這一行（頁腳、產生檔、測試都讀這裡）──
-  var APP_VERSION = '1.51.2';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
+  var APP_VERSION = '1.52.0';   // 1.50.0：支援「開啟密碼」的 xlsx（瀏覽器內解密），加密來源不自動記憶
   var APP_VERSION_DATE = '2026-12-15';
   var APP_COPYRIGHT = '© 2026 Arthur Hu（富昇物流）';
   // 授權：使用者於 2026-10-08 指定採用 MIT（可自由使用、修改、再散布）。
@@ -10300,7 +10300,31 @@ var state = {
     return rows.length;
   }
 
+  // 真因逐句提取（v1.52.0）：結案欄只說結果，真因在洽談內容裡。
+  // 先逐句找真因（價格／固定廠商／作業／量少／聯繫狀態），找不到才退回關鍵字歸納。
+  var DR_TRUE_CAUSE = [
+    ['競業價格更低', /價格[^。；，\n]{0,10}(較高|偏高|不符合|低很多)|報價偏高|比[^。；，\n]{0,10}便宜|價格低於\d|運費[^。；，\n]{0,6}(較高|偏高)|大材積價格較高|S120價格/],
+    ['作業方式不便', /自行上傳[^。；，\n]{0,8}繁瑣|上傳較為繁瑣|串接[^。；，\n]{0,10}費用|系統[^。；，\n]{0,8}(繁瑣|不便)/],
+    ['量體太少', /寄件量不多|量體[^。；，\n]{0,6}少|出貨量[^。；，\n]{0,6}少|營業量不高/],
+    ['消費者指定・無法決定', /消費者指定|無法決定|客人無法決定/],
+    ['已有固定物流商', /已有固定|固定配合|固定廠商|已有配合廠商|自有配送車隊|自家物流/],
+    ['電聯不上', /電聯不上|電不上|聯繫未果|聯繫不上|負責人不在|窗口不在|未回信|電聯失敗/],
+    ['初步接觸・待培養', /初步了解|已送[^。；，\n]{0,8}簡介|已留下服務簡介/]
+  ];
+  function drTrueCause(row){
+    var clauses = demandClauses(row);
+    for(var i = 0; i < DR_TRUE_CAUSE.length; i++){
+      for(var j = 0; j < clauses.length; j++){
+        if(DR_TRUE_CAUSE[i][1].test(clauses[j]))
+          return { label: DR_TRUE_CAUSE[i][0], via: '洽談真因', excerpt: clauses[j] };
+      }
+    }
+    return null;
+  }
+
   function drMicroCause(sub, row){
+    var tc = drTrueCause(row);
+    if(tc && (sub === '客戶婉拒' || sub === '客戶評估' || sub === '聯繫無果' || sub === '客情培養')) return tc;
     var talk = String((row && (row['洽談內容'] || row.talk)) || '');
     var note = String((row && (row['說明'] || row.note)) || '');
     if(!talk && !note) return { label: '無洽談紀錄', via: '—' };
@@ -10424,7 +10448,15 @@ var state = {
       body2.hidden = true;
       var list = document.createElement('div');
       list.className = 'ns-list';
-      for(var ci2 = 0; ci2 < bucket.rows.length; ci2++) list.appendChild(buildDropReasonCase(bucket.rows[ci2]));
+      for(var ci2 = 0; ci2 < bucket.rows.length; ci2++){
+        var dcard = buildDropReasonCase(bucket.rows[ci2]);
+        var dmc = drMicroCause(sub, bucket.rows[ci2]);
+        if(dmc.excerpt){
+          var dex = drNote('原因摘錄', dmc.excerpt.length > 90 ? dmc.excerpt.slice(0, 90) + '…' : dmc.excerpt, '');
+          dcard.insertBefore(dex, dcard.children[1] || null);
+        }
+        list.appendChild(dcard);
+      }
       body2.appendChild(list);
       wrap.appendChild(body2);
       host.appendChild(wrap);
@@ -10452,13 +10484,13 @@ var state = {
     ['甲指限制', ['同時設定兩個配送商', '兩個配送商', '新增物流', '無法新增', '第二家物流', '雙甲指', '兩家物流商', '多一個物流']],
     ['非目標客戶', ['嘉義', '雲林', '新營', '暫緩開發', '非目標']],
     ['大材商品', ['大材', '超重', '超材', '材積', 'S90', 'S120', 'S150', '公斤', 'KG']],
-    ['偏遠地區', ['偏遠', '離島', '外島', '潮州', '東港', '屏東', '民雄', '虎尾', '頭份', '山區']],
+    ['偏遠地區', ['偏遠', '離島', '外島']],
     ['委外區域', ['委外', '非富昇服務', '無開發區域', '非轄區', '服務範圍', '出貨點非']],
     ['貴重物品', ['貴重', '保值', '賠償', '精品']],
     ['指定時間', ['夜收', '晚間', '指定時間', '時段', '21點', '19點', '晚上']],
-    ['統倉運輸', ['統倉', '入庫', '寄倉', '板入倉', '對點', 'MOMO', '家樂福']],
+    ['統倉運輸', ['統倉', '入倉', '入庫', '寄倉', '板入倉', '對點']],
     ['特殊運輸', ['專車', '溫控', '冷藏', '冷凍', '尾門']],
-    ['價格因素', ['價格', '比價', '報價', '運費', '太貴', '費用']]
+    ['價格因素', ['價格較高', '價格偏高', '報價偏高', '太貴', '比價', '價格不符合']]
   ];
 
   function drMatchField(text){
@@ -18111,6 +18143,7 @@ var state = {
       groupDropReasonRows: groupDropReasonRows,
       drClassifyReason: drClassifyReason,
       drMicroCause: drMicroCause,
+      drTrueCause: drTrueCause,
       drMicroAction: drMicroAction,
       DR_MICRO_ACTION: DR_MICRO_ACTION,
       DR_MICRO: DR_MICRO,
